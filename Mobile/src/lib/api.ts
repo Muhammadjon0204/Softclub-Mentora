@@ -98,6 +98,10 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
   return keep(await post<MobileLoginResponse>('/api/v1/auth/mobile/login', { email, password }));
 }
 
+export function requestPasswordReset(email: string, channel: 'email' | 'telegram'): Promise<{ message: string }> {
+  return post('/api/v1/auth/forgot-password', { email, channel });
+}
+
 /**
  * Exchanges the stored refresh token for a new pair. Concurrent callers share one request: the token
  * rotates on every use, and a second request with the old value would look like token theft
@@ -134,8 +138,8 @@ export async function signOut(): Promise<void> {
   }
 }
 
-/** An authenticated GET/POST/… — renews the access token once on 401 and retries. */
-export async function apiFetch<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+/** An authenticated request — renews the access token once on 401 and retries. */
+export async function apiResponse(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
   let response: Response;
   const team = teamHeader(path);
   try {
@@ -161,7 +165,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, retried 
       sessionLost?.();
       throw new ApiError(401, 'UNAUTHORIZED', 'Сессия закончилась. Войдите снова.');
     }
-    return apiFetch<T>(path, init, true);
+    return apiResponse(path, init, true);
   }
 
   if (!response.ok) {
@@ -169,6 +173,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, retried 
     if (error.code === 'SCOPE_OVERRIDE_FORBIDDEN' && 'X-MTF-Team-Id' in team) teamLost?.();
     throw error;
   }
+  return response;
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await apiResponse(path, init);
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
@@ -193,11 +202,11 @@ export interface Paged<T> {
 }
 
 /** Every page of a list, up to a sane limit for a phone. */
-export async function apiGetAll<T>(path: string, maxPages = 5): Promise<T[]> {
+export async function apiGetAll<T>(path: string, maxPages = 5, init?: RequestInit): Promise<T[]> {
   const items: T[] = [];
   const separator = path.includes('?') ? '&' : '?';
   for (let page = 1; page <= maxPages; page += 1) {
-    const result = await apiFetch<Paged<T>>(`${path}${separator}page=${page}&pageSize=100`);
+    const result = await apiFetch<Paged<T>>(`${path}${separator}page=${page}&pageSize=100`, init);
     items.push(...result.items);
     if (items.length >= result.totalCount || result.items.length === 0) break;
   }

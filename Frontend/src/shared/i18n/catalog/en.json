@@ -251,6 +251,8 @@
  "В норме — работает без ошибок": "Healthy — running without errors",
  "В очереди": "Queued",
  "В очереди на отправку": "Queued for sending",
+ "Вернуть к выполнению": "Move back to To do",
+ "Начать работу": "Start work",
  "В процессе": "In progress",
  "В работе": "In progress",
  "В расписании": "In the schedule",

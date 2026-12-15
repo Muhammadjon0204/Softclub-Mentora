@@ -70,6 +70,7 @@ export interface LeadAssignmentRecord {
   initialDueAt: number;
   currentDueAt: number;
   assignedAt: number | null;
+  workStartedAt?: number | null;
   firstSubmittedAt: number | null;
   reviewStartedAt: number | null;
   approvedAt: number | null;

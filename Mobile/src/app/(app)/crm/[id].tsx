@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { FileText } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text } from 'react-native';
 
@@ -11,7 +12,7 @@ import { Loaded, Page } from '@/ui/page';
 import { StateMessage } from '@/ui/primitives';
 
 const ZONE: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
-  Passed: { label: 'Хорошо', tone: 'success' },
+  Pass: { label: 'Хорошо', tone: 'success' },
   Support: { label: 'Нужна помощь', tone: 'warning' },
   Risk: { label: 'Зона риска', tone: 'danger' },
 };
@@ -57,6 +58,12 @@ function Details({ data }: { data: CrmGroupPreview }): JSX.Element {
       ) : (
         <>
           <Chips value={week} onChange={setWeek} options={[{ value: 'all', label: t('Итог') }, ...data.periods.map((p) => ({ value: String(p.week), label: p.label }))]} />
+          {period ? (
+            <Group>
+              <Row title={t('Отчёт за неделю')} subtitle={period.label} icon={FileText} onPress={() =>
+                router.push({ pathname: '/crm/report', params: { group: data.group.id, week: period.week } })} />
+            </Group>
+          ) : null}
           <Stats
             items={[
               { label: t('Средний балл'), value: summary.averageTotal == null ? '—' : Math.round(summary.averageTotal * 10) / 10 },

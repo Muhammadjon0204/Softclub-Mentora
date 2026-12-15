@@ -12,10 +12,11 @@ import { ReviewPanel } from '@/features/assignments/ReviewPanel';
 import { SubmitPanel } from '@/features/assignments/SubmitPanel';
 import { EVENT_LABEL, isActionable } from '@/features/assignments/status';
 import { Submissions } from '@/features/assignments/Submissions';
+import { useWorkProgress } from '@/features/assignments/workProgress';
 import { useT } from '@/lib/i18n';
 import { useAccount, useSession, useUser } from '@/lib/session';
 import { useColors } from '@/lib/useColors';
-import { Button, Card } from '@/ui/kit';
+import { Badge, Button, Card } from '@/ui/kit';
 import { SecondaryButton, StateMessage, StatusPill } from '@/ui/primitives';
 
 export default function AssignmentScreen(): JSX.Element {
@@ -29,6 +30,7 @@ export default function AssignmentScreen(): JSX.Element {
   const user = useUser();
   const can = useCan();
   const nameOf = usePeopleNames();
+  const progress = useWorkProgress();
 
   if (assignment.isPending) return <StateMessage loading title={t('Загружаем задание…')} />;
   if (assignment.isError) {
@@ -59,7 +61,10 @@ export default function AssignmentScreen(): JSX.Element {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.background }} behavior="padding" keyboardVerticalOffset={headerHeight}>
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={{ gap: Space.sm }}>
-        <StatusPill status={a.status} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.sm }}>
+          <StatusPill status={a.status} />
+          {a.workStartedAt && isActionable(a.status) ? <Badge label={t('В процессе')} tone="brand" /> : null}
+        </View>
         <Text style={[styles.title, { color: c.text }]} accessibilityRole="header">{a.title}</Text>
         {assigneeName ? (
           <Text style={{ color: c.textSecondary, fontSize: 15 }}>
@@ -96,13 +101,19 @@ export default function AssignmentScreen(): JSX.Element {
         <Text style={[styles.body, { color: c.textSecondary }]}>{t('Причина отмены')}: {a.cancelReason}</Text>
       ) : null}
 
-      {actionable ? <SubmitPanel assignmentId={a.id} /> : null}
+      {actionable ? (
+        <>
+          <Button kind="secondary" label={t(a.workStartedAt ? 'Вернуть к выполнению' : 'Начать работу')}
+            loading={progress.isPending} onPress={() => progress.mutate({ assignment: a, inProgress: !a.workStartedAt })} />
+          <SubmitPanel assignmentId={a.id} />
+        </>
+      ) : null}
       {outsideTeam && isActionable(a.status) ? <SwitchToTeam categoryId={a.categoryId} assignmentId={a.id} /> : null}
 
       {versions.length > 0 ? (
         <View style={{ gap: Space.sm }}>
           <Text style={[styles.sectionTitle, { color: c.textSecondary }]}>{t('Сданные работы')}</Text>
-          <Submissions items={versions} />
+          <Submissions items={versions} branchId={a.branchId} />
         </View>
       ) : null}
       {submissions.isError ? <Text style={{ color: c.danger }}>{t('Не удалось загрузить сданные работы')}</Text> : null}

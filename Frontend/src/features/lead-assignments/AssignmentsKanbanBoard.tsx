@@ -110,9 +110,10 @@ function KanbanCardBody({ assignment: a, timeZoneId, mentorNameOf, actionSlot }:
             </span>
           ) : null}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span aria-hidden="true" className={`h-[6px] w-[6px] shrink-0 rounded-full ${statusMeta.dot}`} />
           <span className={`truncate text-[11.5px] font-medium ${statusMeta.text}`}>{LEAD_ASSIGNMENT_STATUS_LABEL[a.status]}</span>
+          {a.workStartedAt != null ? <span className="rounded-full bg-brand-soft px-1.5 py-0.5 text-[10.5px] font-medium text-brand">В процессе</span> : null}
         </div>
       </div>
     </>

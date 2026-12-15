@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { Sparkles } from 'lucide-react-native';
+import { Download, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { aiSummary, getReport, type Duration, type Metrics } from '@/api/work';
+import { aiSummary, getReport, type Duration, type Metrics, type Report } from '@/api/work';
 import { Space } from '@/constants/theme';
+import { exportFile } from '@/lib/exportFile';
 import { useT } from '@/lib/i18n';
 import { useUser } from '@/lib/session';
 import { useColors } from '@/lib/useColors';
@@ -32,6 +33,12 @@ export default function ReportsScreen(): JSX.Element {
   const [summary, setSummary] = useState<{ content: string; disclaimer: string } | null>(null);
   const scope = me.role === 'Mentor' ? 'Personal' : me.role === 'Lead' ? 'Team' : orgAdmin ? 'Organization' : 'Branch';
   const generate = useAction(async () => setSummary(await aiSummary(scope, from, to)));
+  const download = useAction((report: Report) => exportFile(
+    `ravand-${report.from.slice(0, 10)}-${report.to.slice(0, 10)}.csv`,
+    'text/csv',
+    makeCsv(report, t),
+    t('Таблица CSV (Excel)'),
+  ));
 
   return (
     <Page onRefresh={() => void query.refetch()} refreshing={query.isRefetching}>
@@ -55,6 +62,9 @@ export default function ReportsScreen(): JSX.Element {
         {(report) => (
           <View style={{ gap: Space.xl }}>
             <Totals metrics={report.total} />
+            {me.role === 'Admin' ? (
+              <Button kind="secondary" icon={Download} label={t('Таблица CSV (Excel)')} loading={download.busy} onPress={() => download.run(report)} />
+            ) : null}
             {report.rows.length > 0 ? (
               <Section title={t(report.rows.some((r) => r.mentorFullName) ? 'По людям' : report.rows.some((r) => r.categoryName) ? 'По направлениям' : 'По филиалам')}>
                 <Group>
@@ -92,6 +102,21 @@ export default function ReportsScreen(): JSX.Element {
       </Loaded>
     </Page>
   );
+}
+
+function makeCsv(report: Report, t: (value: string) => string): string {
+  const columns = ['Филиал', 'Направление', 'Ментор', 'Всего заданий', 'Принято', 'Доля просроченных', 'Ответ на проверку'].map(t);
+  const rows = report.rows.map((row) => [
+    row.branch?.name, row.categoryName, row.mentorFullName, row.metrics.totalAssignments, row.metrics.approvedAssignments,
+    row.metrics.overdueRate, row.metrics.firstReviewResponseTime.medianHours,
+  ]);
+  const total = ['', t('Итог'), '', report.total.totalAssignments, report.total.approvedAssignments,
+    report.total.overdueRate, report.total.firstReviewResponseTime.medianHours];
+  return '\uFEFF' + [columns, ...rows, total].map((row) => row.map((value) => {
+    const text = String(value ?? '');
+    const escaped = typeof value === 'string' && /^[\s]*[=+@-]/.test(text) ? `'${text}` : text;
+    return `"${escaped.replace(/"/g, '""')}"`;
+  }).join(';')).join('\r\n');
 }
 
 function Totals({ metrics: m }: { metrics: Metrics }): JSX.Element {

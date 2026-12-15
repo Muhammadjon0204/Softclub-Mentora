@@ -11,6 +11,7 @@ export interface Assignment {
   initialDueAt: string;
   currentDueAt: string;
   assignedAt: string | null;
+  workStartedAt?: string | null;
   approvedAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
@@ -96,6 +97,7 @@ export interface Submission {
   versionNumber: number;
   originalFileName: string | null;
   fileSizeBytes: number | null;
+  hasPreview: boolean;
   comment: string | null;
   isLate: boolean;
   submittedAt: string;
@@ -106,8 +108,8 @@ export function listSubmissions(assignmentId: string): Promise<Submission[]> {
 }
 
 /** A short-lived link to the file in storage — fetched at the moment of opening, never kept. */
-export function getDownloadUrl(submissionId: string): Promise<{ url: string }> {
-  return apiFetch<{ url: string }>(`/api/v1/submissions/${encodeURIComponent(submissionId)}/download-url`);
+export function getSubmissionUrl(submissionId: string, mode: 'preview' | 'download', branchId: string): Promise<{ url: string }> {
+  return apiFetch<{ url: string }>(`/api/v1/submissions/${encodeURIComponent(submissionId)}/${mode}-url`, { headers: branchHeader(branchId) });
 }
 
 export interface ReviewDecision {

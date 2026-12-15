@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { KeyRound, MailPlus, PencilLine, Shuffle, Tags, UserCheck, UserX } from 'lucide-react-native';
+import { ArrowLeftRight, KeyRound, MailPlus, PencilLine, Shuffle, Tags, UserCheck, UserX } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { listCategories } from '@/api/categories';
-import { changeCategory, changeRole, getUser, renameUser, resendInvitation, setUserActive, type User } from '@/api/users';
+import { listBranches } from '@/api/admin';
+import { listCategories, listCategoriesForBranch } from '@/api/categories';
+import { changeCategory, changeRole, getUser, renameUser, resendInvitation, setUserActive, transferUser, type User } from '@/api/users';
 import { Space } from '@/constants/theme';
 import { useAssignments, useCan } from '@/features/assignments/queries';
 import { isActionable, STATUS_LABEL, STATUS_TONE } from '@/features/assignments/status';
@@ -20,7 +21,7 @@ import { Loaded, Page } from '@/ui/page';
 import { Field } from '@/ui/primitives';
 import { Select, Sheet } from '@/ui/sheet';
 
-type Panel = 'rename' | 'role' | 'category' | null;
+type Panel = 'rename' | 'role' | 'category' | 'transfer' | null;
 
 export default function UserScreen(): JSX.Element {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -51,6 +52,7 @@ function UserDetails({ user }: { user: User }): JSX.Element {
   // A branch admin manages leads and mentors; only the organization admin manages administrators.
   const manageable = !isSelf && (me.adminScope === 'Organization' || user.role !== 'Admin');
   const mayManage = admin && manageable && can('users.manage');
+  const mayTransfer = mayManage && me.adminScope === 'Organization' && user.adminScope !== 'Organization' && user.isActive;
   const mayInvite = manageable && me.role !== 'Mentor' && user.isActive && !user.hasPassword && can('users.manage');
 
   const invite = useAction(() => resendInvitation(user), { success: 'Приглашение отправлено повторно' });
@@ -60,7 +62,7 @@ function UserDetails({ user }: { user: User }): JSX.Element {
     <>
       <Stack.Screen options={{ title: user.fullName }} />
       <View style={{ alignItems: 'center', gap: Space.sm }}>
-        <Avatar name={user.fullName} size={72} />
+        <Avatar name={user.fullName} size={72} url={user.avatarUrl} />
         <Text style={{ color: c.text, fontSize: 21, fontWeight: '700', textAlign: 'center' }}>{user.fullName}</Text>
         <Text style={{ color: c.textMuted, fontSize: 14 }} selectable>{user.email}</Text>
         <View>
@@ -92,8 +94,9 @@ function UserDetails({ user }: { user: User }): JSX.Element {
         <Section title={t('Управление')}>
           <Group>
             {mayManage ? <Row title={t('Изменить имя')} icon={PencilLine} onPress={() => setPanel('rename')} /> : null}
-            {mayManage && user.role !== 'Admin' ? <Row title={t('Изменить роль')} icon={Shuffle} onPress={() => setPanel('role')} /> : null}
+            {mayManage && user.isActive && user.adminScope !== 'Organization' ? <Row title={t('Изменить роль')} icon={Shuffle} onPress={() => setPanel('role')} /> : null}
             {mayManage && user.role !== 'Admin' ? <Row title={t('Перевести в другое направление')} icon={Tags} onPress={() => setPanel('category')} /> : null}
+            {mayTransfer ? <Row title={t('Перевести в другой филиал')} icon={ArrowLeftRight} onPress={() => setPanel('transfer')} /> : null}
             {admin && !isSelf && can('permissions.manage') && user.role !== 'Admin' ? (
               <Row title={t('Права доступа')} icon={KeyRound} onPress={() => router.push({ pathname: '/permissions/[userId]', params: { userId: user.id } })} />
             ) : null}
@@ -148,7 +151,45 @@ function UserDetails({ user }: { user: User }): JSX.Element {
       {panel === 'rename' ? <RenamePanel user={user} onClose={() => setPanel(null)} /> : null}
       {panel === 'role' ? <RolePanel user={user} onClose={() => setPanel(null)} /> : null}
       {panel === 'category' ? <CategoryPanel user={user} onClose={() => setPanel(null)} /> : null}
+      {panel === 'transfer' ? <TransferPanel user={user} onClose={() => setPanel(null)} /> : null}
     </>
+  );
+}
+
+function TransferPanel({ user, onClose }: { user: User; onClose: () => void }): JSX.Element {
+  const { t } = useT();
+  const c = useColors();
+  const branches = useQuery({ queryKey: ['branches'], queryFn: listBranches });
+  const [branch, setBranch] = useState<string | null>(null);
+  const [category, setCategory] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const needsCategory = user.role !== 'Admin';
+  const categories = useQuery({
+    queryKey: ['categories', 'transfer', branch],
+    queryFn: () => listCategoriesForBranch(branch as string),
+    enabled: needsCategory && branch !== null,
+  });
+  const save = useAction((destination: string) => transferUser(user, destination, needsCategory ? category : null, reason.trim()),
+    { success: 'Пользователь переведён в другой филиал', onDone: onClose });
+
+  return (
+    <Sheet open onClose={save.busy ? () => undefined : onClose} title={t('Перевести пользователя')}>
+      <Loaded query={branches}>{({ items }) => (
+        <Select label={t('Новый филиал')} value={branch} disabled={save.busy}
+          options={items.filter((item) => item.isActive && item.id !== user.branchId).map((item) => ({ value: item.id, label: item.name }))}
+          onChange={(value) => { setBranch(value); setCategory(null); }} />
+      )}</Loaded>
+      {needsCategory && branch ? (
+        <Loaded query={categories}>{(items) => (
+          <Select label={t('Новое направление')} value={category} onChange={setCategory} disabled={save.busy}
+            options={items.filter((item) => item.isActive).map((item) => ({ value: item.id, label: item.name }))} />
+        )}</Loaded>
+      ) : null}
+      <Field label={t('Причина перевода')} value={reason} onChangeText={setReason} maxLength={500} multiline editable={!save.busy} />
+      <Text style={{ color: c.textMuted, lineHeight: 21 }}>{t('Активные сессии пользователя будут завершены')}</Text>
+      <Button label={t('Перевести')} disabled={!branch || (needsCategory && !category) || reason.trim().length < 5}
+        loading={save.busy} onPress={() => { if (branch) save.run(branch); }} />
+    </Sheet>
   );
 }
 
@@ -172,22 +213,24 @@ function useCategoryOptions(user: User) {
 
 function RolePanel({ user, onClose }: { user: User; onClose: () => void }): JSX.Element {
   const { t } = useT();
+  const me = useUser();
   const options = useCategoryOptions(user);
   const [role, setRole] = useState<User['role']>(user.role === 'Lead' ? 'Mentor' : 'Lead');
   const [categoryId, setCategoryId] = useState<string | null>(user.categoryId ?? null);
   const [reason, setReason] = useState('');
-  const save = useAction(() => changeRole(user, role, reason.trim(), categoryId), { success: 'Роль изменена', onDone: onClose });
+  const roles: User['role'][] = me.adminScope === 'Organization' && user.branchId ? ['Lead', 'Mentor', 'Admin'] : ['Lead', 'Mentor'];
+  const save = useAction(() => changeRole(user, role, reason.trim(), role === 'Admin' ? null : categoryId), { success: 'Роль изменена', onDone: onClose });
   return (
     <Sheet open onClose={onClose} title={t('Изменить роль')}>
       <Select
         label={t('Новая роль')}
         value={role}
         onChange={setRole}
-        options={(['Lead', 'Mentor'] as const).filter((r) => r !== user.role).map((r) => ({ value: r, label: t(USER_ROLE_LABEL[r]) }))}
+        options={roles.filter((r) => r !== user.role).map((r) => ({ value: r, label: t(r === 'Admin' ? 'Администратор филиала' : USER_ROLE_LABEL[r]) }))}
       />
-      <Select label={t('Направление')} value={categoryId} onChange={setCategoryId} options={options} />
+      {role !== 'Admin' ? <Select label={t('Направление')} value={categoryId} onChange={setCategoryId} options={options} /> : null}
       <Field label={t('Причина')} value={reason} onChangeText={setReason} multiline maxLength={500} placeholder={t('Не меньше 5 символов')} />
-      <Button label={t('Изменить роль')} onPress={() => save.run()} loading={save.busy} disabled={!categoryId || reason.trim().length < 5} />
+      <Button label={t('Изменить роль')} onPress={() => save.run()} loading={save.busy} disabled={(role !== 'Admin' && !categoryId) || reason.trim().length < 5} />
     </Sheet>
   );
 }

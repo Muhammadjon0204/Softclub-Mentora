@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MentorTaskFlow.Contracts.Tenancy;
 
 namespace MentorTaskFlow.Contracts.Assignments;
@@ -29,7 +30,8 @@ public sealed record AssignmentDto(
     string ConcurrencyToken,
     BranchSummaryDto? Branch,
     string? AssignedByRole = null,
-    bool CanManage = false);
+    bool CanManage = false,
+    DateTimeOffset? WorkStartedAt = null);
 
 /// <summary>
 /// One entry of the assignment's history (TZ 10.9, Приложение F).
@@ -110,6 +112,9 @@ public sealed record CancelAssignmentRequest(string CancelReason, string Concurr
 
 /// <summary>Body of the remaining state-changing actions (<c>API-016</c>).</summary>
 public sealed record AssignmentActionRequest(string ConcurrencyToken);
+
+/// <summary>Body of <c>PUT /assignments/{id}/work-progress</c>, available to the executor.</summary>
+public sealed record AssignmentWorkProgressRequest([property: JsonRequired] bool InProgress, string ConcurrencyToken);
 
 /// <summary>Filters for <c>GET /assignments</c> (<c>ASN-009</c>).</summary>
 public sealed record AssignmentListQuery

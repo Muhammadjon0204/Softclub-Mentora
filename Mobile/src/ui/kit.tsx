@@ -1,9 +1,11 @@
+import { Image } from 'expo-image';
 import { Check, ChevronRight, Search, X, type LucideIcon } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Radius, Space } from '@/constants/theme';
 import { toneColors, type Tone } from '@/features/assignments/status';
+import { API_URL } from '@/lib/config';
 import { useT } from '@/lib/i18n';
 import { useColors } from '@/lib/useColors';
 
@@ -107,11 +109,13 @@ export function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('');
 }
 
-export function Avatar({ name, size = 40 }: { name: string; size?: number }): JSX.Element {
+export function Avatar({ name, size = 40, url }: { name: string; size?: number; url?: string | null }): JSX.Element {
   const c = useColors();
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.brandSoft, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.brandSoft, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       <Text style={{ color: c.brand, fontSize: size * 0.36, fontWeight: '700' }}>{initials(name)}</Text>
+      {url ? <Image source={url.startsWith('/') ? `${API_URL}${url}` : url} contentFit="cover"
+        style={StyleSheet.absoluteFill} recyclingKey={url} /> : null}
     </View>
   );
 }

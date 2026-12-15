@@ -15,6 +15,7 @@ export interface User {
   createdAt: string;
   concurrencyToken: string;
   branch?: { id: string; name: string } | null;
+  avatarUrl?: string | null;
   /** The person's teams, the main one first; a lead is told of their own only. */
   teams?: { categoryId: string; name: string; role: string; isMain: boolean }[] | null;
 }
@@ -61,3 +62,8 @@ export const changeRole = (user: User, role: User['role'], reason: string, categ
 
 export const changeCategory = (user: User, newCategoryId: string, reason: string) =>
   apiSend<User>('POST', `/api/v1/users/${user.id}/change-category`, { newCategoryId, reason, concurrencyToken: user.concurrencyToken }, user.branchId);
+
+export const transferUser = (user: User, newBranchId: string, newCategoryId: string | null, reason: string) =>
+  apiSend<User>('POST', `/api/v1/users/${user.id}/change-branch`, {
+    newBranchId, newCategoryId, reason, concurrencyToken: user.concurrencyToken,
+  }, user.branchId);

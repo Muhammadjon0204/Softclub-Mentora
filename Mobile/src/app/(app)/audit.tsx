@@ -1,12 +1,13 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ScrollText } from 'lucide-react-native';
+import { useState } from 'react';
 
 import { listAudit } from '@/api/admin';
 import { listUsers } from '@/api/users';
 import { AUDIT_ACTION_LABEL, AUDIT_ENTITY_LABEL, auditTone } from '@/features/audit/labels';
 import { useT } from '@/lib/i18n';
 import { useUser } from '@/lib/session';
-import { Badge, Button, Group, Row } from '@/ui/kit';
+import { Badge, Button, Chips, Group, Row, SearchBar } from '@/ui/kit';
 import { Loaded, Page } from '@/ui/page';
 import { StateMessage } from '@/ui/primitives';
 
@@ -14,8 +15,10 @@ import { StateMessage } from '@/ui/primitives';
 export default function AuditScreen(): JSX.Element {
   const { t, locale } = useT();
   const me = useUser();
+  const [search, setSearch] = useState('');
+  const [result, setResult] = useState<'all' | 'success' | 'failed'>('all');
   const users = useQuery({ queryKey: ['users', me.id], queryFn: listUsers });
-  const names = new Map((users.data ?? []).map((u) => [u.id, u.fullName]));
+  const people = new Map((users.data ?? []).map((u) => [u.id, u]));
   const query = useInfiniteQuery({
     queryKey: ['audit', me.id],
     initialPageParam: 1,
@@ -25,15 +28,24 @@ export default function AuditScreen(): JSX.Element {
 
   return (
     <Page onRefresh={() => void query.refetch()} refreshing={query.isRefetching && !query.isFetchingNextPage}>
+      <SearchBar value={search} onChange={setSearch} placeholder={t('Поиск')} />
+      <Chips value={result} onChange={setResult} options={[
+        { value: 'all', label: t('Все') }, { value: 'success', label: t('Успешно') }, { value: 'failed', label: t('Отклонено') },
+      ]} />
       <Loaded query={query}>
         {(data) => {
-          const items = data.pages.flatMap((p) => p.items);
-          if (items.length === 0) return <StateMessage title={t('Записей пока нет')} />;
+          const needle = search.trim().toLowerCase();
+          const items = data.pages.flatMap((p) => p.items).filter((entry) => {
+            if (result !== 'all' && (entry.result === 'Success') !== (result === 'success')) return false;
+            const actor = people.get(entry.actorId ?? '');
+            return [t(AUDIT_ACTION_LABEL[entry.action] ?? entry.action), t(AUDIT_ENTITY_LABEL[entry.entityType] ?? entry.entityType),
+              actor?.fullName, actor?.email, entry.failureReason].some((value) => value?.toLowerCase().includes(needle)) || !needle;
+          });
           return (
             <>
-              <Group>
+              {!items.length ? <StateMessage title={t(needle || result !== 'all' ? 'Ничего не найдено' : 'Записей пока нет')} /> : <Group>
                 {items.map((e) => {
-                  const actor = e.actorType === 'System' ? t('Система') : (names.get(e.actorId ?? '') ?? (e.actorId === me.id ? me.fullName : t(e.actorRole === 'Admin' ? 'Администратор' : e.actorRole === 'Lead' ? 'Тимлид' : 'Пользователь')));
+                  const actor = e.actorType === 'System' ? t('Система') : (people.get(e.actorId ?? '')?.fullName ?? (e.actorId === me.id ? me.fullName : t(e.actorRole === 'Admin' ? 'Администратор' : e.actorRole === 'Lead' ? 'Тимлид' : 'Пользователь')));
                   return (
                     <Row
                       key={e.id}
@@ -45,7 +57,7 @@ export default function AuditScreen(): JSX.Element {
                     />
                   );
                 })}
-              </Group>
+              </Group>}
               {query.hasNextPage ? <Button kind="secondary" label={t('Показать ещё')} loading={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /> : null}
             </>
           );

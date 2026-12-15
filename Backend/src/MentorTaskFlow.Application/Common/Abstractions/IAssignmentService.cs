@@ -40,6 +40,8 @@ public interface IAssignmentService
     /// <summary>Corrects the title and description of published work before anything is handed in.</summary>
     Task<AssignmentDto> EditDetailsAsync(Guid assignmentId, EditAssignmentDetailsRequest request, CancellationToken cancellationToken);
 
+    Task<AssignmentDto> SetWorkProgressAsync(Guid assignmentId, AssignmentWorkProgressRequest request, CancellationToken cancellationToken);
+
     /// <summary>Transition 8: <c>Submitted → InReview</c> (<c>REV-001</c>).</summary>
     Task<AssignmentDto> StartReviewAsync(Guid assignmentId, AssignmentActionRequest request, CancellationToken cancellationToken);
 

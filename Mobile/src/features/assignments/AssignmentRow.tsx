@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Space } from '@/constants/theme';
 import { useT } from '@/lib/i18n';
 import { useColors } from '@/lib/useColors';
+import { Badge } from '@/ui/kit';
 import { StatusPill } from '@/ui/primitives';
 
 import type { Assignment } from './api';
@@ -54,6 +55,7 @@ export function AssignmentRow({ assignment: a, section, person }: {
           ) : null}
           {/* «Назначено» is the normal state and «Просрочено» is already the section title. */}
           {a.status !== 'Assigned' && a.status !== 'Overdue' ? <StatusPill status={a.status} /> : null}
+          {a.workStartedAt && !finished ? <Badge tone="brand" label={t('В процессе')} /> : null}
         </View>
       </View>
     </Pressable>

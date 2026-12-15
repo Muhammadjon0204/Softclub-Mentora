@@ -5,6 +5,7 @@ import {
   Bell,
   Building2,
   CalendarDays,
+  History,
   KeyRound,
   Lightbulb,
   ListChecks,
@@ -49,6 +50,7 @@ export default function MoreScreen(): JSX.Element {
         { label: lead ? 'Команда' : 'Пользователи', hint: lead ? 'Менторы и участники вашей команды' : 'Приглашения, роли, доступ', href: '/users', icon: Users, show: admin || lead },
         { label: 'Направления', hint: 'Лиды, менторы и настройки сроков', href: '/categories', icon: Tags, show: admin },
         { label: 'Филиалы', hint: 'Все филиалы организации', href: '/branches', icon: Building2, show: orgAdmin },
+        { label: 'Организация', hint: 'Название организации', href: '/organization', icon: Building2, show: orgAdmin },
         { label: 'Права доступа', hint: 'Что кому разрешено', href: '/permissions', icon: KeyRound, show: admin && can('permissions.manage') },
       ],
     },
@@ -65,6 +67,8 @@ export default function MoreScreen(): JSX.Element {
       title: 'Контроль',
       items: [
         { label: 'Журнал заданий', hint: 'Кто, что и когда сделал', href: '/journal', icon: ListChecks, show: true },
+        { label: 'История', hint: 'Принятые и отменённые задания', href: '/history', icon: History, show: user.role === 'Mentor' },
+        { label: 'Уведомления', hint: 'Новости по вашим заданиям', href: '/inbox', icon: Bell, show: user.role === 'Mentor' },
         { label: 'Журнал аудита', hint: 'Действия пользователей в системе', href: '/audit', icon: ScrollText, show: admin && can('audit.view') },
         { label: 'Уведомления', hint: 'Письма и сообщения, повтор отправки', href: '/notifications', icon: Bell, show: admin },
         { label: 'Состояние системы', hint: 'Работают ли сервисы', href: '/health', icon: Activity, show: admin },
@@ -79,7 +83,7 @@ export default function MoreScreen(): JSX.Element {
           <Row
             title={user.fullName}
             subtitle={`${t(roleLabel(user))}${user.branch ? ` · ${user.branch.name}` : ''}`}
-            leading={<Avatar name={user.fullName} />}
+            leading={<Avatar name={user.fullName} url={user.avatarUrl} />}
             onPress={() => router.push('/profile')}
           />
         </Group>

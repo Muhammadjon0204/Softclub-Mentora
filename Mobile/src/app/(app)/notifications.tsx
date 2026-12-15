@@ -9,7 +9,7 @@ import { useT } from '@/lib/i18n';
 import { useUser } from '@/lib/session';
 import { useColors } from '@/lib/useColors';
 import { useAction } from '@/ui/feedback';
-import { Badge, Button, Chips, Group, Info, Row } from '@/ui/kit';
+import { Badge, Button, Chips, Group, Info, Row, SearchBar } from '@/ui/kit';
 import { Loaded, Page } from '@/ui/page';
 import { StateMessage } from '@/ui/primitives';
 import { Sheet } from '@/ui/sheet';
@@ -55,29 +55,34 @@ export default function NotificationsScreen(): JSX.Element {
   const { t, locale } = useT();
   const me = useUser();
   const [status, setStatus] = useState('all');
+  const [channel, setChannel] = useState('all');
+  const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Notification | null>(null);
   const users = useQuery({ queryKey: ['users', me.id], queryFn: listUsers });
-  const names = new Map((users.data ?? []).map((u) => [u.id, u.fullName]));
+  const recipients = new Map((users.data ?? []).map((u) => [u.id, u]));
   const query = useInfiniteQuery({
-    queryKey: ['notifications', me.id, status],
+    queryKey: ['notifications', me.id, status, channel],
     initialPageParam: 1,
-    queryFn: ({ pageParam }) => listNotifications(pageParam, status === 'all' ? '' : status),
+    queryFn: ({ pageParam }) => listNotifications(pageParam, status, channel),
     getNextPageParam: (last) => (last.page * last.pageSize < last.totalCount ? last.page + 1 : undefined),
   });
   const retry = useAction((id: string) => retryNotification(id), { success: 'Поставлено на повторную отправку', onDone: () => setSelected(null) });
   const when = (iso: string) => new Date(iso).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const recipient = (id: string) => names.get(id) ?? (id === me.id ? me.fullName : '—');
+  const recipient = (id: string) => recipients.get(id)?.fullName ?? (id === me.id ? me.fullName : '—');
 
   return (
     <Page onRefresh={() => void query.refetch()} refreshing={query.isRefetching && !query.isFetchingNextPage}>
       <Chips value={status} onChange={setStatus} options={[{ value: 'all', label: t('Все') }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: t(s.label) }))]} />
+      <Chips value={channel} onChange={setChannel} options={[{ value: 'all', label: t('Все каналы') }, { value: 'Email', label: 'Email' }, { value: 'Telegram', label: 'Telegram' }]} />
+      <SearchBar value={search} onChange={setSearch} placeholder={t('Поиск')} />
       <Loaded query={query}>
         {(data) => {
-          const items = data.pages.flatMap((p) => p.items);
-          if (items.length === 0) return <StateMessage title={t('Здесь пока пусто')} />;
+          const needle = search.trim().toLowerCase();
+          const items = data.pages.flatMap((p) => p.items).filter((item) =>
+            `${recipient(item.userId)} ${recipients.get(item.userId)?.email ?? ''} ${t(EVENT[item.eventType] ?? item.eventType)}`.toLowerCase().includes(needle));
           return (
             <>
-              <Group>
+              {!items.length ? <StateMessage title={t(needle ? 'Ничего не найдено' : 'Здесь пока пусто')} /> : <Group>
                 {items.map((n) => {
                   const s = STATUS[n.status] ?? { label: n.status, tone: 'neutral' as const };
                   return (
@@ -92,7 +97,7 @@ export default function NotificationsScreen(): JSX.Element {
                     />
                   );
                 })}
-              </Group>
+              </Group>}
               {query.hasNextPage ? <Button kind="secondary" label={t('Показать ещё')} loading={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()} /> : null}
             </>
           );

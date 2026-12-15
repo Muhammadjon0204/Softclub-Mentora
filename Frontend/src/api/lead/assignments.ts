@@ -33,6 +33,7 @@ export interface AssignmentDto {
   currentDueAt: string;
   generatedForDate: string | null;
   assignedAt: string | null;
+  workStartedAt?: string | null;
   firstSubmittedAt: string | null;
   reviewStartedAt: string | null;
   approvedAt: string | null;
@@ -164,6 +165,11 @@ export async function listAssignments(query: AssignmentListQuery = {}): Promise<
 /** LA2: `GET /assignments/{id}`. */
 export async function getAssignment(id: string): Promise<AssignmentDto> {
   const { data } = await apiClient.get<AssignmentDto>(`/api/v1/assignments/${id}`);
+  return data;
+}
+
+export async function setAssignmentWorkProgress(id: string, inProgress: boolean, concurrencyToken: string): Promise<AssignmentDto> {
+  const { data } = await apiClient.put<AssignmentDto>(`/api/v1/assignments/${id}/work-progress`, { inProgress, concurrencyToken });
   return data;
 }
 

@@ -71,6 +71,53 @@ public sealed class AssignmentLifecycleTests(PostgresFixture fixture) : IAsyncLi
         published.AssignedById.ShouldNotBeNull();
     }
 
+    [Fact]
+    public async Task An_executor_moves_their_own_work_without_sending_it_for_review()
+    {
+        using var lead = await SignInAsync("lead-head@mentortaskflow.test");
+        using var mentor = await SignInAsync("mentor-head@mentortaskflow.test");
+        using var otherMentor = await SignInAsync("mentor2-head@mentortaskflow.test");
+        var draft = await CreateDraftAsync(lead);
+        var published = await ReadAsync<AssignmentDto>(await lead.PostAsJsonAsync(
+            $"/api/v1/assignments/{draft.Id}/publish",
+            new AssignmentActionRequest(draft.ConcurrencyToken)));
+        var path = $"/api/v1/assignments/{published.Id}/work-progress";
+        var start = new AssignmentWorkProgressRequest(true, published.ConcurrencyToken);
+
+        (await otherMentor.PutAsJsonAsync(path, start)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await lead.PutAsJsonAsync(path, start)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var working = await ReadAsync<AssignmentDto>(await mentor.PutAsJsonAsync(path, start));
+        working.WorkStartedAt.ShouldNotBeNull();
+        working.Status.ShouldBe(nameof(AssignmentStatus.Assigned));
+        working.CurrentDueAt.ShouldBe(published.CurrentDueAt);
+        working.FirstSubmittedAt.ShouldBeNull();
+
+        var repeated = await ReadAsync<AssignmentDto>(await mentor.PutAsJsonAsync(path, start));
+        repeated.WorkStartedAt.ShouldBe(working.WorkStartedAt);
+        repeated.ConcurrencyToken.ShouldBe(working.ConcurrencyToken);
+        var seenByLead = await ReadAsync<AssignmentDto>(await lead.GetAsync($"/api/v1/assignments/{published.Id}"));
+        seenByLead.WorkStartedAt.ShouldBe(working.WorkStartedAt);
+
+        var stale = await mentor.PutAsJsonAsync(path, new AssignmentWorkProgressRequest(false, published.ConcurrencyToken));
+        stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var paused = await ReadAsync<AssignmentDto>(
+            await mentor.PutAsJsonAsync(path, new AssignmentWorkProgressRequest(false, working.ConcurrencyToken)));
+        paused.WorkStartedAt.ShouldBeNull();
+
+        var restarted = await ReadAsync<AssignmentDto>(
+            await mentor.PutAsJsonAsync(path, new AssignmentWorkProgressRequest(true, paused.ConcurrencyToken)));
+        using var form = new MultipartFormDataContent { { new StringContent("Готово"), "comment" } };
+        (await mentor.PostAsync($"/api/v1/assignments/{published.Id}/submissions", form))
+            .StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        var submitted = await ReadAsync<AssignmentDto>(await lead.GetAsync($"/api/v1/assignments/{published.Id}"));
+        submitted.Status.ShouldBe(nameof(AssignmentStatus.Submitted));
+        submitted.WorkStartedAt.ShouldBeNull();
+        (await mentor.PutAsJsonAsync(path, new AssignmentWorkProgressRequest(true, restarted.ConcurrencyToken)))
+            .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
     /// <summary>
     /// 10.6.1: the template's title is copied at creation and stops tracking it, so a later edit of
     /// the template leaves published work alone.

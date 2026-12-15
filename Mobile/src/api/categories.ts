@@ -1,4 +1,5 @@
 import { apiGet, apiGetAll, apiSend } from '@/lib/api';
+import { branchHeader } from '@/lib/branchScope';
 
 export interface Category {
   id: string;
@@ -23,6 +24,8 @@ export interface CategorySettings {
 }
 
 export const listCategories = () => apiGetAll<Category>('/api/v1/categories');
+export const listCategoriesForBranch = (branchId: string) =>
+  apiGetAll<Category>(`/api/v1/categories?branchId=${encodeURIComponent(branchId)}`, 5, { headers: branchHeader(branchId) });
 
 export const createCategory = (body: { name: string; description: string | null }, branchId?: string | null) =>
   apiSend<Category>('POST', '/api/v1/categories', body, branchId);

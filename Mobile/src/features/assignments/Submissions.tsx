@@ -1,27 +1,30 @@
+import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { Radius, Space } from '@/constants/theme';
 import { useT } from '@/lib/i18n';
 import { useColors } from '@/lib/useColors';
+import { Button } from '@/ui/kit';
 
-import { getDownloadUrl, type Submission } from './api';
+import { getSubmissionUrl, type Submission } from './api';
 
 function fileSize(bytes: number): string {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /** Handed-in versions, newest first. A file opens in the browser through a short-lived link. */
-export function Submissions({ items }: { items: Submission[] }): JSX.Element {
+export function Submissions({ items, branchId }: { items: Submission[]; branchId: string }): JSX.Element {
   const c = useColors();
   const { t, locale } = useT();
-  const [opening, setOpening] = useState<string | null>(null);
+  const [opening, setOpening] = useState<{ id: string; mode: 'preview' | 'download' } | null>(null);
 
-  async function open(id: string): Promise<void> {
-    setOpening(id);
+  async function open(id: string, mode: 'preview' | 'download'): Promise<void> {
+    setOpening({ id, mode });
     try {
-      const { url } = await getDownloadUrl(id);
-      await Linking.openURL(url);
+      const { url } = await getSubmissionUrl(id, mode, branchId);
+      if (mode === 'preview') await WebBrowser.openBrowserAsync(url);
+      else await Linking.openURL(url);
     } catch (error) {
       Alert.alert(t('Не удалось открыть файл'), error instanceof Error ? t(error.message) : undefined);
     } finally {
@@ -46,18 +49,18 @@ export function Submissions({ items }: { items: Submission[] }): JSX.Element {
             </View>
             {s.comment ? <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20 }}>{s.comment}</Text> : null}
             {s.originalFileName ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={opening !== null}
-                onPress={() => void open(s.id)}
-                style={({ pressed }) => [styles.file, { backgroundColor: c.surfaceMuted, opacity: pressed || opening === s.id ? 0.6 : 1 }]}
-              >
-                <Text style={{ flex: 1, color: c.text, fontSize: 14 }} numberOfLines={1}>
+              <View style={[styles.file, { backgroundColor: c.surfaceMuted }]}>
+                <Text style={{ color: c.text, fontSize: 14 }} numberOfLines={2}>
                   {s.originalFileName}
                   {s.fileSizeBytes ? ` · ${fileSize(s.fileSizeBytes)}` : ''}
                 </Text>
-                <Text style={{ color: c.brand, fontSize: 14, fontWeight: '600' }}>{opening === s.id ? t('Открываем…') : t('Открыть')}</Text>
-              </Pressable>
+                <View style={styles.actions}>
+                  {s.hasPreview ? <Button kind="secondary" compact label={t('Предпросмотр')} disabled={opening !== null}
+                    loading={opening?.id === s.id && opening.mode === 'preview'} onPress={() => void open(s.id, 'preview')} /> : null}
+                  <Button kind="secondary" compact label={t('Скачать файл')} disabled={opening !== null}
+                    loading={opening?.id === s.id && opening.mode === 'download'} onPress={() => void open(s.id, 'download')} />
+                </View>
+              </View>
             ) : null}
           </View>
         ))}
@@ -68,5 +71,6 @@ export function Submissions({ items }: { items: Submission[] }): JSX.Element {
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: Radius.lg, padding: Space.md, gap: Space.sm },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: Space.sm, flexWrap: 'wrap' },
-  file: { flexDirection: 'row', alignItems: 'center', gap: Space.md, borderRadius: Radius.md, padding: Space.md, minHeight: 44 },
+  file: { gap: Space.sm, borderRadius: Radius.md, padding: Space.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
 });

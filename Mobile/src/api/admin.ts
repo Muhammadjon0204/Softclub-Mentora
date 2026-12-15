@@ -67,8 +67,12 @@ export interface Notification {
   createdAt: string;
 }
 
-export const listNotifications = (page: number, status: string) =>
-  apiGet<Paged<Notification>>(`/api/v1/admin/notifications?page=${page}&pageSize=30${status ? `&status=${status}` : ''}`);
+export const listNotifications = (page: number, status: string, channel: string) => {
+  const params = new URLSearchParams({ page: String(page), pageSize: '30' });
+  if (status !== 'all') params.set('status', status);
+  if (channel !== 'all') params.set('channel', channel);
+  return apiGet<Paged<Notification>>(`/api/v1/admin/notifications?${params}`);
+};
 
 export const retryNotification = (id: string) => apiSend<Notification>('POST', `/api/v1/admin/notifications/${id}/retry`);
 

@@ -66,8 +66,7 @@ function BranchPicker(): JSX.Element {
       options={options}
       onChange={(id) => {
         const branch = branches.data?.items.find((b) => b.id === id);
-        setBranchScope(branch ? { id: branch.id, name: branch.name } : null);
-        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'branches' });
+        void queryClient.cancelQueries().then(() => setBranchScope(branch ? { id: branch.id, name: branch.name } : null));
       }}
     />
   );

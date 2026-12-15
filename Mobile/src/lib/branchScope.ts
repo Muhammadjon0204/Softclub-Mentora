@@ -25,6 +25,10 @@ export function setBranchScope(next: BranchScope | null): void {
   listeners.forEach((listener) => listener());
 }
 
+export function getBranchScope(): BranchScope | null {
+  return scope;
+}
+
 /** The header for a request; `branchId` names the branch of the thing being changed. */
 export function branchHeader(branchId?: string | null): Record<string, string> {
   if (!canOverride) return {};

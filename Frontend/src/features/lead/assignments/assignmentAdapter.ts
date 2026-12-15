@@ -80,6 +80,7 @@ export function toAssignmentRecord(dto: AssignmentDto): LeadAssignmentRecord {
     initialDueAt: toMsRequired(dto.initialDueAt),
     currentDueAt: toMsRequired(dto.currentDueAt),
     assignedAt: toMs(dto.assignedAt),
+    workStartedAt: toMs(dto.workStartedAt ?? null),
     firstSubmittedAt: toMs(dto.firstSubmittedAt),
     reviewStartedAt: toMs(dto.reviewStartedAt),
     approvedAt: toMs(dto.approvedAt),

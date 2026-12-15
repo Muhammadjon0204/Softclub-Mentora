@@ -32,6 +32,8 @@ export const editDetails = (a: Assignment, title: string, description: string | 
 export const reschedule = (a: Assignment, dueAt: string, reason: string) => act(a, '/reschedule', { dueAt, reason });
 export const reassign = (a: Assignment, assignedToId: string) => act(a, '/reassign', { assignedToId });
 export const cancelAssignment = (a: Assignment, cancelReason: string) => act(a, '/cancel', { cancelReason });
+export const setWorkProgress = (a: Assignment, inProgress: boolean) =>
+  act(a, '/work-progress', { inProgress }, 'PUT');
 
 /** `file` is what `expo-document-picker` returns; React Native's FormData takes `{ uri, name, type }`. */
 export function submitWork(assignmentId: string, file: { uri: string; name: string; mimeType?: string; file?: Blob } | null, comment: string) {

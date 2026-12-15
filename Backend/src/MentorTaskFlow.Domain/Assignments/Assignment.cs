@@ -80,6 +80,8 @@ public sealed class Assignment : AuditableEntity
 
     public DateTimeOffset? AssignedAt { get; private set; }
 
+    public DateTimeOffset? WorkStartedAt { get; private set; }
+
     public DateTimeOffset? FirstSubmittedAt { get; private set; }
 
     /// <summary>Overwritten on each entry into <see cref="AssignmentStatus.InReview"/>.</summary>
@@ -313,6 +315,11 @@ public sealed class Assignment : AuditableEntity
             throw new DomainException(DomainErrorCodes.ValidationFailed, "Новый исполнитель обязателен.");
         }
 
+        if (newAssigneeId != AssignedToId)
+        {
+            WorkStartedAt = null;
+        }
+
         AssignedToId = newAssigneeId;
         UpdatedAt = now;
     }
@@ -420,6 +427,26 @@ public sealed class Assignment : AuditableEntity
         return previousTitle;
     }
 
+    /// <summary>Marks the current attempt as started or clears the mark.</summary>
+    public bool SetWorkProgress(bool inProgress, DateTimeOffset now)
+    {
+        if (Status is not (AssignmentStatus.Assigned or AssignmentStatus.NeedsRework or AssignmentStatus.Overdue))
+        {
+            throw new DomainException(
+                DomainErrorCodes.AssignmentInvalidStatusTransition,
+                "Отметку о работе можно менять только пока задание у исполнителя.");
+        }
+
+        if ((WorkStartedAt is not null) == inProgress)
+        {
+            return false;
+        }
+
+        WorkStartedAt = inProgress ? now : null;
+        UpdatedAt = now;
+        return true;
+    }
+
     /// <summary>
     /// Transitions 5, 13 and 16: a version was uploaded.
     /// </summary>
@@ -438,6 +465,7 @@ public sealed class Assignment : AuditableEntity
         }
 
         Status = AssignmentStatus.Submitted;
+        WorkStartedAt = null;
 
         if (isFirstVersion)
         {
@@ -540,6 +568,7 @@ public sealed class Assignment : AuditableEntity
         }
 
         Status = AssignmentStatus.Cancelled;
+        WorkStartedAt = null;
         CancelledById = cancelledById;
         CancelReason = trimmed;
         CancelledAt = now;

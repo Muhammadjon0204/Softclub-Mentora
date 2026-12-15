@@ -1,14 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
 import * as WebBrowser from 'expo-web-browser';
-import { Globe, KeyRound, LogOut, PencilLine, Send } from 'lucide-react-native';
+import { Globe, ImagePlus, KeyRound, LogOut, PencilLine, Send } from 'lucide-react-native';
 import { useState } from 'react';
-import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
 import {
   changePassword,
   createTelegramLink,
   getPreferences,
   getTelegramStatus,
+  removeAvatar,
+  saveAvatar,
   savePreferences,
   testTelegram,
   unbindTelegram,
@@ -21,7 +25,7 @@ import { ApiError } from '@/lib/api';
 import { WEB_URL } from '@/lib/config';
 import { setLanguage, useT, type Language } from '@/lib/i18n';
 import { useSession, useUser } from '@/lib/session';
-import { useColors } from '@/lib/useColors';
+import { setAppearance, useAppearance, useColors } from '@/lib/useColors';
 import { useAction, useConfirm, useToast } from '@/ui/feedback';
 import { Avatar, Button, Group, Info, Row, Section } from '@/ui/kit';
 import { Loaded, Page } from '@/ui/page';
@@ -40,6 +44,7 @@ export default function ProfileScreen(): JSX.Element {
   const c = useColors();
   const { t, language } = useT();
   const user = useUser();
+  const appearance = useAppearance();
   const { signOut } = useSession();
   const confirm = useConfirm();
   const [panel, setPanel] = useState<'name' | 'password' | null>(null);
@@ -47,7 +52,7 @@ export default function ProfileScreen(): JSX.Element {
   return (
     <Page>
       <View style={{ alignItems: 'center', gap: Space.xs }}>
-        <Avatar name={user.fullName} size={72} />
+        <Avatar name={user.fullName} url={user.avatarUrl} size={72} />
         <Text style={{ color: c.text, fontSize: 21, fontWeight: '700', textAlign: 'center' }}>{user.fullName}</Text>
         <Text style={{ color: c.textMuted, fontSize: 14 }}>{user.email}</Text>
       </View>
@@ -59,6 +64,7 @@ export default function ProfileScreen(): JSX.Element {
       </Group>
 
       <Group>
+        <ProfilePhotoActions />
         <Row title={t('Изменить имя')} icon={PencilLine} onPress={() => setPanel('name')} />
         <Row title={t('Сменить пароль')} icon={KeyRound} onPress={() => setPanel('password')} />
       </Group>
@@ -76,7 +82,18 @@ export default function ProfileScreen(): JSX.Element {
             { value: 'en', label: 'English' },
           ]}
         />
-        <Text style={{ color: c.textMuted, fontSize: 13 }}>{t('Тема оформления следует настройкам телефона.')}</Text>
+      </Section>
+
+      <Section title={t('Тема оформления')}>
+        <Segmented
+          value={appearance}
+          onChange={setAppearance}
+          options={[
+            { value: 'system', label: t('Как на телефоне') },
+            { value: 'light', label: t('Светлая') },
+            { value: 'dark', label: t('Тёмная') },
+          ]}
+        />
       </Section>
 
       <Group>
@@ -93,6 +110,55 @@ export default function ProfileScreen(): JSX.Element {
       {panel === 'name' ? <NamePanel onClose={() => setPanel(null)} /> : null}
       {panel === 'password' ? <PasswordPanel onClose={() => setPanel(null)} /> : null}
     </Page>
+  );
+}
+
+function ProfilePhotoActions(): JSX.Element {
+  const { t } = useT();
+  const user = useUser();
+  const { setUser } = useSession();
+  const confirm = useConfirm();
+  const [picking, setPicking] = useState(false);
+  const toast = useToast();
+  const save = useAction(async (asset: ImagePicker.ImagePickerAsset) => {
+    const side = Math.min(asset.width, asset.height);
+    const context = ImageManipulator.manipulate(asset.uri);
+    context.crop({
+      originX: Math.floor((asset.width - side) / 2),
+      originY: Math.floor((asset.height - side) / 2),
+      width: side,
+      height: side,
+    }).resize({ width: 384, height: 384 });
+    const image = await context.renderAsync();
+    const { uri } = await image.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+    const form = new FormData();
+    if (Platform.OS === 'web') form.append('file', await (await fetch(uri)).blob(), 'avatar.jpg');
+    else form.append('file', { uri, type: 'image/jpeg', name: 'avatar.jpg' } as unknown as Blob);
+    setUser(await saveAvatar(form));
+  }, { success: 'Сохранено' });
+  const remove = useAction(async () => setUser(await removeAvatar()), { success: 'Сохранено' });
+  const busy = picking || save.busy || remove.busy;
+
+  async function pick(): Promise<void> {
+    setPicking(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1] });
+      if (!result.canceled) save.run(result.assets[0]);
+    } catch {
+      toast(t('Не удалось открыть фото'), true);
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  return (
+    <>
+      <Row title={t(user.avatarUrl ? 'Сменить фото' : 'Добавить фото')} icon={ImagePlus} onPress={busy ? undefined : () => void pick()} />
+      {user.avatarUrl ? (
+        <Row title={t('Удалить фото')} danger onPress={busy ? undefined : () =>
+          confirm(t('Удалить фото?'), t('В профиле будут отображаться инициалы.'), t('Удалить'), () => remove.run(), true)} />
+      ) : null}
+    </>
   );
 }
 

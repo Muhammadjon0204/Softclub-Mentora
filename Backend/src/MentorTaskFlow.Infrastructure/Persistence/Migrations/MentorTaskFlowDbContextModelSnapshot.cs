@@ -388,6 +388,10 @@ namespace MentorTaskFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamptz")
                         .HasColumnName("updated_at");
 
+                    b.Property<DateTimeOffset?>("WorkStartedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("work_started_at");
+
                     b.HasKey("Id")
                         .HasName("pk_assignments");
 

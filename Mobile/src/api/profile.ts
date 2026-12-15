@@ -1,6 +1,8 @@
 import { apiGet, apiSend, type AuthUser } from '@/lib/api';
 
 export const updateName = (fullName: string) => apiSend<AuthUser>('PATCH', '/api/v1/auth/me', { fullName });
+export const saveAvatar = (form: FormData) => apiSend<AuthUser>('PUT', '/api/v1/auth/me/avatar', form);
+export const removeAvatar = () => apiSend<AuthUser>('DELETE', '/api/v1/auth/me/avatar');
 export const changePassword = (currentPassword: string, newPassword: string) =>
   apiSend<unknown>('POST', '/api/v1/auth/change-password', { currentPassword, newPassword });
 

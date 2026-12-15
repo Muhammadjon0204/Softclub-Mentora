@@ -473,6 +473,34 @@ public sealed class AssignmentService(
         return await ToDtoAsync(assignment, dbContext.Read(assignment), cancellationToken);
     }
 
+    public async Task<AssignmentDto> SetWorkProgressAsync(
+        Guid assignmentId, AssignmentWorkProgressRequest request, CancellationToken cancellationToken)
+    {
+        var actor = RequireActor();
+        if (actor.Role is not (UserRole.Mentor or UserRole.Lead))
+        {
+            throw new ForbiddenException(ErrorCodes.Forbidden, "Отметку о работе меняет исполнитель задания.");
+        }
+
+        var assignment = await ApplyVisibility(
+                dbContext.Assignments.Where(a => a.Id == assignmentId
+                    && a.OrganizationId == branchContext.EffectiveOrganizationId
+                    && a.AssignedToId == actor.UserId),
+                actor)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new NotFoundException();
+
+        await tenantState.EnsureWritableAsync(assignment.BranchId, assignment.CategoryId, cancellationToken);
+
+        if (assignment.SetWorkProgress(request.InProgress, clock.UtcNow))
+        {
+            dbContext.Expect(assignment, request.ConcurrencyToken);
+            await dbContext.SaveWithConcurrencyCheckAsync(assignment, cancellationToken);
+        }
+
+        return await ToDtoAsync(assignment, dbContext.Read(assignment), cancellationToken);
+    }
+
     public async Task<AssignmentDto> StartReviewAsync(Guid assignmentId, AssignmentActionRequest request, CancellationToken cancellationToken)
     {
         var actor = RequireManager();
@@ -1085,7 +1113,8 @@ public sealed class AssignmentService(
         concurrencyToken,
         branch,
         assigner?.Role.ToString(),
-        AssignmentOwnership.IsOwner(actor, assignment, assigner));
+        AssignmentOwnership.IsOwner(actor, assignment, assigner),
+        assignment.WorkStartedAt);
 
     /// <summary>Carries the shadow <c>xmin</c> out of a no-tracking query alongside its entity.</summary>
     private sealed record AssignmentRow(Assignment Assignment, uint Xmin);

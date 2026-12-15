@@ -176,6 +176,17 @@ public sealed class AssignmentsController(IAssignmentService assignmentService) 
         CancellationToken cancellationToken) =>
         Ok(await assignmentService.EditDetailsAsync(id, request, cancellationToken));
 
+    /// <summary>Marks whether the executor has started the current attempt.</summary>
+    [HttpPut("{id:guid}/work-progress")]
+    [Authorize(Policy = MtfPolicies.Executor)]
+    [ProducesResponseType<AssignmentDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<AssignmentDto>> SetWorkProgressAsync(
+        Guid id,
+        AssignmentWorkProgressRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await assignmentService.SetWorkProgressAsync(id, request, cancellationToken));
+
     /// <summary>
     /// <c>POST /assignments/{id}/start-review</c> (<c>REV-001</c>).
     /// </summary>

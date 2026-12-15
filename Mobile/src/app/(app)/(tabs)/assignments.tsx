@@ -7,6 +7,7 @@ import { Space } from '@/constants/theme';
 import type { Assignment } from '@/features/assignments/api';
 import { AssignmentRow, RowSeparator } from '@/features/assignments/AssignmentRow';
 import { groupAssignments, SECTION_TITLE, sectionOf, type AssignmentSection, type SectionKey } from '@/features/assignments/grouping';
+import { MentorBoard } from '@/features/assignments/MentorBoard';
 import { useAssignments, useCan, usePeopleNames } from '@/features/assignments/queries';
 import { useT } from '@/lib/i18n';
 import { useUser } from '@/lib/session';
@@ -54,19 +55,24 @@ export default function AssignmentsScreen(): JSX.Element {
   const params = useLocalSearchParams<{ filter?: string; at?: string }>();
   const requested = FILTERS.find((f) => f.value === params.filter)?.value;
   const [filter, setFilter] = useState<Filter>(requested ?? 'open');
+  const [view, setView] = useState<'board' | 'list'>(requested ? 'list' : 'board');
   const [openedAt] = useState(() => Date.now());
   const [search, setSearch] = useState('');
   // A lead both hands work out and receives it; the two lists are not mixed.
   const [scope, setScope] = useState<'team' | 'mine'>('team');
   const isMentor = user.role === 'Mentor';
   const ownWork = isMentor || (user.role === 'Lead' && scope === 'mine');
+  const showBoard = ownWork && view === 'board';
 
   // The overview's tiles open this list already filtered; `at` tells a repeated tap from the same one.
   const request = `${params.filter ?? ''}:${params.at ?? ''}`;
   const [applied, setApplied] = useState(request);
   if (request !== applied) {
     setApplied(request);
-    if (requested) setFilter(requested);
+    if (requested) {
+      setFilter(requested);
+      setView('list');
+    }
   }
   // «Now» is the moment the list was loaded, so a render never depends on the clock.
   const loadedAt = query.dataUpdatedAt || openedAt;
@@ -107,6 +113,14 @@ export default function AssignmentsScreen(): JSX.Element {
         action={<SecondaryButton label={t('Повторить')} onPress={() => void query.refetch()} />}
       />
     );
+  } else if (showBoard) {
+    const needle = search.trim().toLowerCase();
+    body = <MentorBoard
+      items={inScope.filter((item) => item.assignedToId === user.id && item.title.toLowerCase().includes(needle))}
+      now={loadedAt}
+      refreshing={query.isRefetching}
+      onRefresh={() => void query.refetch()}
+    />;
   } else {
     body = (
       <SectionList
@@ -145,7 +159,11 @@ export default function AssignmentsScreen(): JSX.Element {
             />
           ) : null}
           <SearchBar value={search} onChange={setSearch} placeholder={ownWork ? t('Поиск по названию') : t('Название или исполнитель')} />
-          <Chips value={filter} onChange={setFilter} options={chips} />
+          {ownWork ? <Segmented value={view} onChange={setView} options={[
+            { value: 'board', label: t('Доска') },
+            { value: 'list', label: t('Список') },
+          ]} /> : null}
+          {!showBoard ? <Chips value={filter} onChange={setFilter} options={chips} /> : null}
         </View>
       }
     >

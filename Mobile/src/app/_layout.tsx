@@ -1,13 +1,15 @@
-import { hashKey, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, hashKey, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { Colors } from '@/constants/theme';
+import { getBranchScope } from '@/lib/branchScope';
 import { SessionProvider, useSession } from '@/lib/session';
 import { getActiveTeam } from '@/lib/team';
+import { useAppColorScheme } from '@/lib/useColors';
 import { ToastProvider } from '@/ui/feedback';
 
 // Keep the splash up until we know whether a saved session is still valid — no sign-in flash.
@@ -18,15 +20,18 @@ const queryClient = new QueryClient({
     queries: {
       retry: 1,
       staleTime: 30_000,
-      // The same request answers differently in each team, so the cache keeps them apart: switching
-      // never shows the other team's data, and nothing has to be cleared.
-      queryKeyHashFn: (key) => hashKey([getActiveTeam(), ...key]),
+      queryKeyHashFn: (key) => hashKey([getActiveTeam(), getBranchScope()?.id, ...key]),
     },
   },
 });
 
 export default function RootLayout(): JSX.Element {
-  const scheme = useColorScheme();
+  const scheme = useAppColorScheme();
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const subscription = AppState.addEventListener('change', (state) => focusManager.setFocused(state === 'active'));
+    return () => subscription.remove();
+  }, []);
   const c = scheme === 'dark' ? Colors.dark : Colors.light;
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   const theme = {

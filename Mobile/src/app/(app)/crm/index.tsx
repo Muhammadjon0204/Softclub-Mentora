@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { PlugZap, School } from 'lucide-react-native';
+import { FileText, Link2, PlugZap, School } from 'lucide-react-native';
 import { useState } from 'react';
 import { Linking } from 'react-native';
 
@@ -14,7 +14,7 @@ import { StateMessage } from '@/ui/primitives';
 export default function CrmScreen(): JSX.Element {
   const { t, locale } = useT();
   const me = useUser();
-  const orgAdmin = me.adminScope === 'Organization';
+  const orgAdmin = me.role === 'Admin' && me.adminScope === 'Organization';
   const access = useQuery({ queryKey: ['crm', 'access', me.id], queryFn: getCrmAccess });
   const status = useQuery({ queryKey: ['crm', 'status'], queryFn: getCrmStatus, enabled: orgAdmin });
   const [tab, setTab] = useState<CrmGroupStatus>('Started');
@@ -23,7 +23,12 @@ export default function CrmScreen(): JSX.Element {
   const date = (day: string) => new Date(day).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 
   return (
-    <Page onRefresh={() => void Promise.all([access.refetch(), groups.refetch(), status.refetch()])} refreshing={groups.isRefetching}>
+    <Page onRefresh={() => void Promise.all([access.refetch(), ...(access.data?.ready ? [groups.refetch()] : []), ...(orgAdmin ? [status.refetch()] : [])])}
+      refreshing={access.isRefetching || groups.isRefetching || status.isRefetching}>
+      <Group>
+        <Row title={t('Отчёты CRM')} icon={FileText} onPress={() => router.push('/crm/reports')} />
+        {orgAdmin ? <Row title={t('Связи с RAVAND')} icon={Link2} onPress={() => router.push('/crm/links')} /> : null}
+      </Group>
       {orgAdmin && status.data ? (
         <Group>
           <Row

@@ -1,5 +1,5 @@
-import type { ComponentRef, ReactNode, Ref } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { Radius, Space } from '@/constants/theme';
 import { useT } from '@/lib/i18n';
@@ -41,24 +41,28 @@ export function SecondaryButton({ label, onPress, tone = 'neutral' }: { label: s
   );
 }
 
-export function Field({ label, error, inputRef, trailing, multiline, ...input }: TextInputProps & {
+export function Field({ label, error, inputRef, trailing, multiline, onFocus, onBlur, ...input }: TextInputProps & {
   label: string;
   error?: string | null;
   inputRef?: Ref<ComponentRef<typeof TextInput>>;
-  /** A control inside the field's right edge, e.g. «Показать» for a password. */
+  /** A control inside the field's right edge. */
   trailing?: ReactNode;
 }): JSX.Element {
   const c = useColors();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: Space.xs + 2 }}>
       <Text style={[styles.label, { color: c.textSecondary }]}>{label}</Text>
-      <View style={[styles.inputBox, { backgroundColor: c.surface, borderColor: error ? c.danger : c.border }]}>
+      <View style={[styles.inputBox, { backgroundColor: c.surface, borderColor: error ? c.danger : focused ? c.brand : c.border }]}>
         <TextInput
           ref={inputRef}
           accessibilityLabel={label}
           placeholderTextColor={c.textMuted}
           multiline={multiline}
+          underlineColorAndroid="transparent"
           {...input}
+          onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+          onBlur={(event) => { setFocused(false); onBlur?.(event); }}
           style={[styles.input, multiline && styles.inputMultiline, { color: c.text }]}
         />
         {trailing}
@@ -102,7 +106,10 @@ const styles = StyleSheet.create({
   buttonText: { fontSize: 16, fontWeight: '600' },
   label: { fontSize: 13, fontWeight: '500' },
   inputBox: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: Radius.md },
-  input: { flex: 1, minHeight: 48, paddingHorizontal: Space.md, fontSize: 16 },
+  input: {
+    flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: Space.md, fontSize: 16,
+    ...Platform.select({ web: { outlineWidth: 0 } }),
+  },
   inputMultiline: { minHeight: 96, paddingVertical: Space.md, textAlignVertical: 'top' },
   pill: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: Space.sm, paddingVertical: 2 },
   pillText: { fontSize: 12, fontWeight: '600' },
