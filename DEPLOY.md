@@ -289,21 +289,30 @@ server {
     }
 }
 
-server {
-    server_name tmsstorage.softclub.tj;              # presigned-ссылки на файлы
-    client_max_body_size 50m;
-
-    location / {
-        proxy_pass       http://127.0.0.1:9092;
-        # Host сохраняется как есть: MinIO подписывает его, и подменённый
-        # заголовок ломает проверку подписи.
-        proxy_set_header Host $host;
-    }
-}
 ```
+
+Для `tmsstorage.softclub.tj` нужен отдельный виртуальный хост. Уберите этот домен из
+`server_name` веб-приложения, если он там есть. В блоке хранилища, который обслуживает
+HTTPS, замените прежний `location /` на `include /etc/nginx/snippets/ravand-storage.conf;`.
+Сохраните действующие директивы `listen` и TLS. Сниппет направляет запросы в S3 API MinIO
+на порту `9092` и сохраняет путь, параметры и заголовок `Host`, входящие в подпись.
+
+```bash
+sudo install -m 0644 deploy/nginx/ravand-storage.conf /etc/nginx/snippets/ravand-storage.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+При первичной установке создайте блок `server` с `listen 80;`, `server_name tmsstorage.softclub.tj;`
+и указанным `include`. Затем настройте HTTPS через Certbot.
 
 ```bash
 sudo certbot --nginx -d ravand.softclub.tj -d tmsapi.softclub.tj -d tmsstorage.softclub.tj
+```
+
+Проверьте, что публичный адрес хранилища возвращает `200` с пустым телом.
+
+```bash
+curl -sS -i https://tmsstorage.softclub.tj/minio/health/live
 ```
 
 Все три поддомена обязаны быть под одним корнем — иначе `SameSite=Strict` разведёт
@@ -344,55 +353,36 @@ docker compose --env-file .env.api -f docker-compose.api.yml up -d --build mento
 
 ### Автоматический деплой (CI/CD)
 
-Ручные команды выше нужны только в аварийном случае. Обычный путь — merge в `main`:
+Каждый push в `main` запускает `CI` и `deploy` параллельно. Результаты тестов
+остаются в CI. Деплой зависит от успешной сборки обоих образов с тегом SHA в GitHub
+Container Registry. При ошибке сборки работающие контейнеры продолжают обслуживать сайт.
 
-1. **CI** (`.github/workflows/ci.yml`) собирает бэкенд и фронт и гоняет unit-, архитектурные
-   и интеграционные тесты.
-2. Если CI зелёный, **deploy** (`.github/workflows/deploy.yml`) собирает образы в GitHub
-   Actions (не на VPS — там на это не хватает памяти), пушит их в Docker Hub с тегами
-   `latest` и sha коммита, по SSH делает на сервере `git pull`, `pull` образов этого коммита
-   и `up -d`. Мигратор применяет миграции до старта API.
-3. Деплой ждёт, пока API станет `healthy`, и проверяет фронт. Если API не поднялся —
-   API и worker автоматически возвращаются на образ, работавший до деплоя, а job краснеет.
+На рабочем сервере скрипт `deploy/ravand-deploy.sh` обновляет API, worker и веб-приложение
+в действующих Compose-проектах `api-service` и `web-service`. Скрипт запускает миграции
+перед обновлением API и возвращает предыдущие образы приложений при сбое запуска. Откат
+образов сохраняет уже применённые миграции. После обновления GitHub проверяет сайт, API и
+публичный адрес MinIO.
 
-Откат вручную: Actions → deploy → Run workflow → `image_tag` = полный sha рабочего коммита.
+Откат на ранее собранную версию запускается через Actions → deploy → Run workflow
+на ветке `main`. В поле `image_tag` укажите полный SHA опубликованных образов.
 
-#### Однократная настройка
+#### Настройка доступа
 
-**На сервере** (один раз):
+- Установите `deploy/ravand-deploy.sh` на сервере в `/usr/local/sbin/ravand-deploy`
+  с владельцем `root` и правами `0755`. При изменении этого скрипта обновите
+  установленную копию через административный SSH-доступ.
+- Добавьте отдельный ключ деплоя в `authorized_keys` с параметрами
+  `restrict,command="/usr/local/sbin/ravand-deploy"`. Приватный ключ хранится в
+  секрете среды GitHub Actions `production` с именем `RAVAND_DEPLOY_KEY`.
+- В переменной репозитория `RAVAND_SERVER_KNOWN_HOST` хранится проверенная запись
+  `known_hosts` рабочего сервера. Для чтения и записи образов workflow использует
+  краткоживущий `GITHUB_TOKEN`.
 
-```bash
-# отдельный ключ только для деплоя
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/mentora_deploy -C "github-actions-deploy"
-cat ~/.ssh/mentora_deploy.pub >> ~/.ssh/authorized_keys
-cat ~/.ssh/mentora_deploy        # это значение секрета SSH_KEY, целиком
-
-# чтобы git pull не трогал заполненные .env (см. раздел 2)
-cd <папка проекта>
-git update-index --skip-worktree .env.web
-```
-
-**В GitHub:** Settings → Secrets and variables → Actions.
-
-Secrets:
-
-| Имя | Значение |
+| Необязательная переменная GitHub | Значение по умолчанию |
 |---|---|
-| `DOCKERHUB_USERNAME` | логин Docker Hub (`muhammadjon0204`) |
-| `DOCKERHUB_TOKEN` | hub.docker.com → Account settings → Personal access tokens, права Read & Write |
-| `SERVER_IP_ADDRESS` | IP сервера |
-| `SERVER_USERNAME` | пользователь SSH |
-| `SSH_KEY` | приватный ключ `~/.ssh/mentora_deploy` целиком |
-| `SERVER_SSH_PORT` | порт SSH (если пусто — 22) |
-| `SERVER_PROJECT_FOLDER` | полный путь к папке проекта на сервере |
-
-Variables:
-
-| Имя | Значение |
-|---|---|
-| `DEPLOY_ENABLED` | `true` (без неё образы собираются, но сервер не трогается) |
-| `VITE_API_BASE_URL` | `https://tmsapi.softclub.tj` — без `/api/v1` |
-| `PUBLIC_WEB_URL` | `https://ravand.softclub.tj` (необязательно — проверка сайта снаружи) |
+| `VITE_API_BASE_URL` | `https://tmsapi.softclub.tj` |
+| `PUBLIC_WEB_URL` | `https://ravand.softclub.tj` |
+| `PUBLIC_STORAGE_URL` | `https://tmsstorage.softclub.tj` |
 
 ---
 
@@ -453,5 +443,7 @@ host-only, и SPA не может её прочитать, чтобы отпра
 **Файл не загружается, обрывается на большом размере** — `client_max_body_size` у
 хостового nginx. Приложение разрешает 50 MB, дефолт nginx — 1 MB.
 
-**Ссылки на скачивание не открываются** — `Storage__PublicEndpoint` указывает на адрес,
-недостижимый из браузера, или nginx перед MinIO подменяет заголовок `Host`.
+**При открытии решения появляется форма входа.** Если публичная проверка MinIO отдаёт HTML
+RAVAND, запросы хранилища попадают на фронтенд. Проверьте выбор HTTPS-хоста в nginx и маршрут
+прокси перед ним. После применения конфигурации откройте PDF в карточке задания под тимлидом
+и скачайте тот же файл.

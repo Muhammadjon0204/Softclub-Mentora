@@ -1,110 +1,54 @@
-# Автоматический деплой: CI зелёный на main → образы → сервер → проверка здоровья.
-#
-# Как это работает:
-#   1. Push в main запускает CI (ci.yml). Деплой ждёт его и стартует ТОЛЬКО если CI
-#      прошёл: красная сборка или упавший тест на сервер не попадают.
-#   2. Образы API и фронта собираются здесь (не на сервере — там на это не хватает
-#      памяти) и публикуются в Docker Hub с двумя тегами: latest и sha коммита.
-#   3. На сервере: git pull (ради compose-файлов), pull образов именно этого коммита,
-#      up -d. Мигратор применяет новые миграции до старта API.
-#   4. Проверка здоровья API и фронта. Если API не поднялся — автоматический откат
-#      на тег, который работал до деплоя, и job помечается красным.
-#
-# Откат вручную: Actions → deploy → Run workflow → image_tag = sha нужного коммита
-# (полный sha из истории). Сборка при этом пропускается, берутся готовые образы.
-#
-# Секреты репозитория (Settings → Secrets and variables → Actions → Secrets):
-#   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
-#   SERVER_IP_ADDRESS, SERVER_USERNAME, SSH_KEY, SERVER_SSH_PORT, SERVER_PROJECT_FOLDER
-#
-# Переменные (там же → Variables):
-#   DEPLOY_ENABLED=true          без неё job deploy пропускается, образы только собираются
-#   VITE_API_BASE_URL            адрес API без /api/v1, например https://tmsapi.softclub.tj
-#   PUBLIC_WEB_URL (необяз.)     например https://ravand.softclub.tj — проверка снаружи
-
 name: deploy
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
       image_tag:
-        description: "Откат: sha коммита, чьи образы развернуть (пусто — собрать текущий main)"
+        description: "SHA уже опубликованных образов для отката (пусто — собрать выбранный коммит main)"
         required: false
         default: ""
 
-# Два деплоя одновременно перезаписали бы друг другу контейнеры. Новый ждёт старый,
-# а не отменяет его: прерванный посреди миграций деплой хуже очереди.
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.image_tag == '')
     name: build ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    # Только зелёный CI по push в main (не по PR), либо ручной запуск без тега отката.
-    if: >-
-      (github.event_name == 'workflow_run'
-        && github.event.workflow_run.conclusion == 'success'
-        && github.event.workflow_run.event == 'push')
-      || (github.event_name == 'workflow_dispatch' && inputs.image_tag == '')
-
+    permissions:
+      contents: read
+      packages: write
     strategy:
-      fail-fast: true
       matrix:
         include:
           - name: api
             context: ./Backend
             image: mentora-api
             build_args: ""
-          # Адрес API вшивается в бандл на этапе сборки, поэтому значение обязано прийти
-          # сюда — из переменной репозитория VITE_API_BASE_URL.
           - name: web
             context: ./Frontend
             image: mentora-web
-            build_args: VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL }}
-
+            build_args: VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL || 'https://tmsapi.softclub.tj' }}
     steps:
-      # Ровно тот коммит, который проверил CI, а не то, что успело попасть в main позже.
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-
-      - name: Check repository settings
-        run: |
-          missing=""
-          [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ] || missing="$missing DOCKERHUB_USERNAME"
-          [ -n "${{ secrets.DOCKERHUB_TOKEN }}" ] || missing="$missing DOCKERHUB_TOKEN"
-          if [ "${{ matrix.name }}" = "web" ] && [ -z "${{ vars.VITE_API_BASE_URL }}" ]; then
-            missing="$missing VITE_API_BASE_URL(variable)"
-          fi
-          if [ -n "$missing" ]; then
-            echo "::error::Не заданы в Settings → Secrets and variables → Actions:$missing"
-            exit 1
-          fi
-
       - uses: docker/setup-buildx-action@v3
-
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      # Два тега: latest — то, что тянет ручной `docker compose up`, и sha — то, что
-      # разворачивает этот workflow и на что можно откатиться без пересборки.
-      - name: Build and push
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           push: true
           build-args: ${{ matrix.build_args }}
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}:${{ github.event.workflow_run.head_sha || github.sha }}
+          tags: ghcr.io/muhammadjon0204/${{ matrix.image }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
@@ -112,137 +56,55 @@ jobs:
     name: deploy to server
     runs-on: ubuntu-24.04
     needs: build
-    # Деплой и после пропущенной сборки — это ручной откат на готовый тег.
     if: >-
-      always()
-      && vars.DEPLOY_ENABLED == 'true'
-      && (needs.build.result == 'success'
-        || (needs.build.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.image_tag != ''))
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.image_tag != ''))
     environment: production
-
+    permissions:
+      packages: read
     env:
-      IMAGE_TAG: ${{ inputs.image_tag || github.event.workflow_run.head_sha || github.sha }}
-
+      IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
     steps:
-      - name: Check repository settings
+      - name: Deploy and verify
+        env:
+          DEPLOY_KEY: ${{ secrets.RAVAND_DEPLOY_KEY }}
+          SERVER_KNOWN_HOST: ${{ vars.RAVAND_SERVER_KNOWN_HOST }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          missing=""
-          [ -n "${{ secrets.SERVER_IP_ADDRESS }}" ] || missing="$missing SERVER_IP_ADDRESS"
-          [ -n "${{ secrets.SERVER_USERNAME }}" ] || missing="$missing SERVER_USERNAME"
-          [ -n "${{ secrets.SSH_KEY }}" ] || missing="$missing SSH_KEY"
-          [ -n "${{ secrets.SERVER_PROJECT_FOLDER }}" ] || missing="$missing SERVER_PROJECT_FOLDER"
-          if [ -n "$missing" ]; then
-            echo "::error::Не заданы секреты:$missing"
+          if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ || -z "$DEPLOY_KEY" || -z "$SERVER_KNOWN_HOST" ]]; then
+            echo "::error::An immutable SHA, RAVAND_DEPLOY_KEY and RAVAND_SERVER_KNOWN_HOST are required"
+            exit 1
+          fi
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          chmod 700 "$ssh_dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          chmod 600 "$ssh_dir/key"
+          printf '%s\n' "$SERVER_KNOWN_HOST" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$REGISTRY_TOKEN" |
+            ssh -T -i "$ssh_dir/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+              -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+              root@204.168.250.48 "ravand-deploy $IMAGE_TAG $GITHUB_ACTOR"
+
+      - name: Check public services
+        env:
+          API_URL: ${{ vars.VITE_API_BASE_URL || 'https://tmsapi.softclub.tj' }}
+          WEB_URL: ${{ vars.PUBLIC_WEB_URL || 'https://ravand.softclub.tj' }}
+          STORAGE_URL: ${{ vars.PUBLIC_STORAGE_URL || 'https://tmsstorage.softclub.tj' }}
+        run: |
+          curl --fail --silent --show-error --retry 5 --max-time 10 --output /dev/null "${API_URL%/}/health/live"
+          curl --fail --silent --show-error --retry 5 --max-time 10 --output /dev/null "$WEB_URL"
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          url="${STORAGE_URL%/}/minio/health/live"
+          status=$(curl --silent --show-error --max-time 10 --output "$response" --write-out '%{http_code}' "$url")
+          if [[ "$status" != 200 || -s "$response" ]]; then
+            echo "::error::Expected an empty MinIO HTTP 200 response from $url (received HTTP $status)"
             exit 1
           fi
 
-      # git pull нужен ради compose-файлов и скрипта ролей БД. .env.api в репозитории нет, а
-      # .env.web на сервере помечен skip-worktree (см. DEPLOY.md): если его шаблон поменялся,
-      # pull откажется обновляться («would be overwritten»). Поэтому серверные файлы
-      # откладываются в сторону, git обновляет код, и они возвращаются на место — при любом
-      # исходе pull.
-      #
-      # IMAGE_TAG из окружения перекрывает значение из .env-файлов: разворачивается
-      # ровно проверенный коммит, а не «какой-то latest».
-      - name: Deploy and verify
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SERVER_IP_ADDRESS }}
-          username: ${{ secrets.SERVER_USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SERVER_SSH_PORT || 22 }}
-          command_timeout: 20m
-          envs: IMAGE_TAG
-          script: |
-            set -eu
-            cd ${{ secrets.SERVER_PROJECT_FOLDER }}
-
-            API="docker compose --env-file .env.api -f docker-compose.api.yml"
-            WEB="docker compose --env-file .env.web -f docker-compose.web.yml"
-            api_container=$(grep -E '^API_CONTAINER_NAME=' .env.api | cut -d= -f2)
-            web_port=$(grep -E '^WEB_EXTERNAL_PORT=' .env.web | cut -d= -f2)
-
-            # Образ, который работает сейчас, получает локальный тег rollback — до pull, пока
-            # latest ещё указывает на него. На него и откатываемся при неудаче.
-            previous=$(docker inspect -f '{{.Image}}' "$api_container" 2>/dev/null || true)
-            api_repo=$(docker inspect -f '{{.Config.Image}}' "$api_container" 2>/dev/null | sed 's/:[^:/]*$//' || true)
-            if [ -n "$previous" ] && [ -n "$api_repo" ]; then
-              docker tag "$previous" "$api_repo:rollback"
-            fi
-            echo "Разворачиваю: $IMAGE_TAG"
-
-            env_backup=$(mktemp -d)
-            cp .env.api .env.web "$env_backup/"
-            restore_env() {
-              cp "$env_backup/.env.api" "$env_backup/.env.web" .
-              git update-index --skip-worktree .env.web
-            }
-            # .env.api убран из репозитория. На сервере он числится отслеживаемым только до
-            # первого такого pull: pull удалит файл, а restore_env вернёт его как неотслеживаемый.
-            if git ls-files --error-unmatch .env.api >/dev/null 2>&1; then
-              git update-index --no-skip-worktree .env.api
-              git checkout -- .env.api
-            fi
-            git update-index --no-skip-worktree .env.web
-            git checkout -- .env.web
-            if ! git pull --ff-only; then
-              restore_env
-              echo "git pull не прошёл — .env-файлы возвращены, деплой остановлен"
-              exit 1
-            fi
-            restore_env
-
-            # Логин снимает rate-limit Docker Hub для анонимных pull с подсетей хостингов.
-            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
-
-            export IMAGE_TAG
-            $API pull mentora-migrator mentora-api mentora-worker
-            $WEB pull mentora-web
-
-            wait_healthy() {
-              for i in $(seq 1 36); do
-                status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$api_container" 2>/dev/null || echo missing)
-                [ "$status" = "healthy" ] && return 0
-                sleep 5
-              done
-              echo "API не стал healthy за 3 минуты (последний статус: $status)"
-              docker logs --tail 80 "$api_container" || true
-              return 1
-            }
-
-            if $API up -d --no-build && wait_healthy; then
-              $WEB up -d --no-build
-              for i in $(seq 1 12); do
-                curl -fsS -o /dev/null "http://$web_port/" && break
-                [ "$i" = 12 ] && { echo "Фронт не отвечает на http://$web_port/"; exit 1; }
-                sleep 5
-              done
-            else
-              if [ -n "$previous" ]; then
-                echo "Откат API и worker на образ, работавший до деплоя"
-                IMAGE_TAG=rollback $API up -d --no-build mentora-api mentora-worker
-              fi
-              exit 1
-            fi
-
-            $API ps
-            $WEB ps
-            docker image prune -f >/dev/null
-
-      - name: Check from the internet
-        if: vars.VITE_API_BASE_URL != ''
-        run: |
-          for url in ${{ vars.VITE_API_BASE_URL }}/health/live ${{ vars.PUBLIC_WEB_URL }}; do
-            for i in $(seq 1 12); do
-              if curl -fsS -o /dev/null "$url"; then echo "OK $url"; break; fi
-              [ "$i" = 12 ] && { echo "::error::$url не отвечает"; exit 1; }
-              sleep 5
-            done
-          done
-
       - name: Summary
         if: always()
-        run: |
-          echo "### Деплой: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Образы: \`$IMAGE_TAG\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "Откат: Actions → deploy → Run workflow → image_tag = sha рабочего коммита" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Деплой $IMAGE_TAG — ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
