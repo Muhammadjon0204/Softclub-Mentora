@@ -492,7 +492,10 @@ public sealed class AssignmentService(
 
         await tenantState.EnsureWritableAsync(assignment.BranchId, assignment.CategoryId, cancellationToken);
 
-        if (assignment.SetWorkProgress(request.InProgress, clock.UtcNow))
+        // Match PostgreSQL precision so the first response and subsequent reads agree.
+        var now = clock.UtcNow;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+        if (assignment.SetWorkProgress(request.InProgress, now))
         {
             dbContext.Expect(assignment, request.ConcurrencyToken);
             await dbContext.SaveWithConcurrencyCheckAsync(assignment, cancellationToken);
