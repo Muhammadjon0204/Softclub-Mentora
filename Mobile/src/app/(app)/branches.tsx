@@ -113,7 +113,7 @@ function BranchForm({ branch, onClose }: { branch: BranchDetails | null; onClose
   }, { success: 'Сохранено', onDone: onClose });
 
   return (
-    <Sheet open onClose={save.busy ? () => undefined : onClose} title={t(branch ? 'Редактировать филиал' : 'Создать филиал')}>
+    <Sheet open onClose={onClose} dismissible={!save.busy} title={t(branch ? 'Редактировать филиал' : 'Создать филиал')}>
       <Field label={t('Название')} value={name} onChangeText={setName} maxLength={120} />
       {branch ? <Info label={t('Код')} value={branch.code} /> : (
         <Field label={t('Код')} value={code} onChangeText={setCode} maxLength={20} autoCapitalize="characters" autoCorrect={false}

@@ -1,5 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 
 import { useBranchScope } from '@/lib/branchScope';
 import { useT } from '@/lib/i18n';
@@ -19,9 +20,9 @@ export default function SignedInLayout(): JSX.Element {
   if (switching) return <StateMessage loading title={t('Загрузка…')} />;
   const title = (text: string) => ({ title: t(text), headerBackTitle: t('Назад') });
   return (
-    <Stack key={branch?.id ?? 'all'}>
+    <Stack key={branch?.id ?? 'all'} screenOptions={Platform.OS === 'ios' ? { headerBackButtonDisplayMode: 'minimal' } : undefined}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="assignment/[id]" options={title('Задание')} />
+      <Stack.Screen name="assignment/[id]" options={{ ...title('Задание'), headerTransparent: false }} />
       <Stack.Screen name="assignment/new" options={title('Новое задание')} />
       <Stack.Screen name="users/index" options={title('Пользователи')} />
       <Stack.Screen name="users/new" options={title('Новый пользователь')} />
@@ -37,7 +38,7 @@ export default function SignedInLayout(): JSX.Element {
       <Stack.Screen name="proposals/new" options={title('Новое предложение')} />
       <Stack.Screen name="calendar" options={title('Календарь')} />
       <Stack.Screen name="reports" options={title('Отчёты')} />
-      <Stack.Screen name="journal" options={title('Журнал заданий')} />
+      <Stack.Screen name="journal" options={{ ...title('Журнал заданий'), headerTransparent: false }} />
       <Stack.Screen name="history" options={title('История')} />
       <Stack.Screen name="inbox" options={title('Уведомления')} />
       <Stack.Screen name="audit" options={title('Журнал аудита')} />

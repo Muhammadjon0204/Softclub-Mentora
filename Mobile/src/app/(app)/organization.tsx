@@ -53,7 +53,7 @@ function OrganizationName({ organization, onClose }: { organization: Organizatio
     { success: 'Сохранено', onDone: onClose },
   );
   return (
-    <Sheet open onClose={save.busy ? () => undefined : onClose} title={t('Изменить название')}>
+    <Sheet open onClose={onClose} dismissible={!save.busy} title={t('Изменить название')}>
       <Field label={t('Название организации')} value={name} onChangeText={setName} maxLength={120} />
       <Button label={t('Сохранить')} loading={save.busy} disabled={name.trim().length < 2 || name.trim() === organization.name} onPress={() => save.run()} />
     </Sheet>

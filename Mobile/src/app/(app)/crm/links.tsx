@@ -68,7 +68,7 @@ function EditLink({ selection, links, onClose }: { selection: Selection; links: 
     ? linkCrmMentor(selection.item.crmMentorId, id)
     : linkCrmBranch(selection.item.crmBranchId, id), { success: 'Сохранено', onDone: onClose });
   return (
-    <Sheet open onClose={save.busy ? () => undefined : onClose} title={selection.kind === 'mentor' ? selection.item.fullName : selection.item.name}>
+    <Sheet open onClose={onClose} dismissible={!save.busy} title={selection.kind === 'mentor' ? selection.item.fullName : selection.item.name}>
       <Select label={t(selection.kind === 'mentor' ? 'Пользователь RAVAND' : 'Филиал RAVAND')} value={value} options={options} onChange={setValue} disabled={save.busy} />
       <Button label={t('Сохранить')} disabled={!value || value === current} loading={save.busy} onPress={() => save.run(value)} />
       {current ? <Button kind="danger" label={t('Убрать связь')} disabled={save.busy} onPress={() =>

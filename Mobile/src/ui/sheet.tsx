@@ -1,37 +1,91 @@
+import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { SymbolView } from 'expo-symbols';
 import { Check, ChevronDown, X } from 'lucide-react-native';
 import { useMemo, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Radius, Space } from '@/constants/theme';
 import { useT } from '@/lib/i18n';
-import { useColors } from '@/lib/useColors';
+import { useAppColorScheme, useColors } from '@/lib/useColors';
 
 import { SearchBar } from './kit';
 
 /** A panel from the bottom for one task: pick something, or fill a short form. */
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }): JSX.Element {
+export function Sheet({ open, onClose, title, children, dismissible = true }: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  dismissible?: boolean;
+}): JSX.Element {
   const c = useColors();
   const { t } = useT();
   const insets = useSafeAreaInsets();
+  const close = () => { if (dismissible) onClose(); };
+
+  if (Platform.OS === 'ios') {
+    return (
+      <Modal visible={open} presentationStyle="pageSheet" animationType="slide" allowSwipeDismissal={dismissible} onRequestClose={close}>
+        <SafeAreaProvider>
+          <SafeAreaView edges={['top', 'bottom']} style={[styles.nativeSheet, { backgroundColor: c.background }]}>
+            <View style={styles.head}>
+              <Text style={[styles.title, { color: c.text }]} accessibilityRole="header">{title}</Text>
+              <IOSClose onPress={close} disabled={!dismissible} />
+            </View>
+            <ScrollView
+              automaticallyAdjustKeyboardInsets
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.scrollContent}
+            >
+              {children}
+            </ScrollView>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={open} transparent animationType="slide" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('Закрыть')} />
+        <Pressable style={styles.backdrop} onPress={close} disabled={!dismissible} accessibilityRole="button" accessibilityLabel={t('Закрыть')} />
         <View style={[styles.sheet, { backgroundColor: c.background, paddingBottom: insets.bottom + Space.md, marginTop: insets.top + Space.xl }]}>
           <View style={styles.head}>
             <Text style={[styles.title, { color: c.text }]} accessibilityRole="header">{title}</Text>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('Закрыть')}>
+            <Pressable onPress={close} disabled={!dismissible} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('Закрыть')}>
               <X size={22} color={c.textMuted} />
             </Pressable>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: Space.lg, paddingBottom: Space.sm }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContent}>
             {children}
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>
   );
+}
+
+function IOSClose({ onPress, disabled }: { onPress: () => void; disabled: boolean }): JSX.Element {
+  const c = useColors();
+  const scheme = useAppColorScheme();
+  const { t } = useT();
+  const glass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
+  const button = (
+    <Pressable
+      style={[styles.close, !glass && { backgroundColor: c.surfaceMuted }, disabled && { opacity: 0.45 }]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={t('Закрыть')}
+      accessibilityState={{ disabled }}
+    >
+      <SymbolView name="xmark" size={15} weight="semibold" tintColor={c.text} />
+    </Pressable>
+  );
+
+  return glass ? <GlassView isInteractive={!disabled} colorScheme={scheme} style={styles.closeGlass}>{button}</GlassView> : button;
 }
 
 export interface Option<T> {
@@ -110,6 +164,10 @@ const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(3, 10, 28, 0.55)' },
   backdrop: { flex: 1, minHeight: 40 },
   sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: Space.lg, paddingTop: Space.lg, gap: Space.md, flexShrink: 1 },
+  nativeSheet: { flex: 1, paddingHorizontal: Space.lg, paddingTop: Space.md, gap: Space.md },
+  scrollContent: { gap: Space.lg, paddingBottom: Space.sm },
+  close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  closeGlass: { borderRadius: 22 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.md },
   title: { flex: 1, fontSize: 19, fontWeight: '700' },
   field: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, minHeight: 48, borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: Space.md },

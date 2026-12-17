@@ -173,7 +173,7 @@ function TransferPanel({ user, onClose }: { user: User; onClose: () => void }): 
     { success: 'Пользователь переведён в другой филиал', onDone: onClose });
 
   return (
-    <Sheet open onClose={save.busy ? () => undefined : onClose} title={t('Перевести пользователя')}>
+    <Sheet open onClose={onClose} dismissible={!save.busy} title={t('Перевести пользователя')}>
       <Loaded query={branches}>{({ items }) => (
         <Select label={t('Новый филиал')} value={branch} disabled={save.busy}
           options={items.filter((item) => item.isActive && item.id !== user.branchId).map((item) => ({ value: item.id, label: item.name }))}

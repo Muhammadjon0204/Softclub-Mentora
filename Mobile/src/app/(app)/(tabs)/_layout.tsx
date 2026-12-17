@@ -1,4 +1,5 @@
 import { NativeTabs } from 'expo-router/native-tabs';
+import { Platform } from 'react-native';
 
 import { awaitingMyReview, useAssignments } from '@/features/assignments/queries';
 import { useT } from '@/lib/i18n';
@@ -15,7 +16,12 @@ export default function TabsLayout(): JSX.Element {
   const waiting = awaitingMyReview(assignments.data ?? []).length;
 
   return (
-    <NativeTabs backgroundColor={c.surface} tintColor={c.brand} indicatorColor={c.brandSoft}>
+    <NativeTabs
+      backgroundColor={Platform.OS === 'ios' ? undefined : c.surface}
+      tintColor={c.brand}
+      indicatorColor={c.brandSoft}
+      minimizeBehavior={Platform.OS === 'ios' ? 'onScrollDown' : undefined}
+    >
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>{t('Обзор')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'square.grid.2x2', selected: 'square.grid.2x2.fill' }} md="dashboard" />

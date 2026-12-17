@@ -1,6 +1,6 @@
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import type { ReactElement, ReactNode } from 'react';
-import { KeyboardAvoidingView, RefreshControl, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
 
 import { Space } from '@/constants/theme';
 import { useT } from '@/lib/i18n';
@@ -22,6 +22,7 @@ export function Page({ children, onRefresh, refreshing = false, floating }: {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.background }} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <ScrollView
+        contentInsetAdjustmentBehavior={Platform.OS === 'ios' ? 'automatic' : undefined}
         contentContainerStyle={{ padding: Space.lg, gap: Space.lg, paddingBottom: floating ? 96 : Space.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
         refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.brand} /> : undefined}

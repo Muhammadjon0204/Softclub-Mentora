@@ -156,7 +156,7 @@ function RecoverPassword({ email, onClose }: { email: string; onClose: () => voi
     }
   }
   return (
-    <Sheet open onClose={busy ? () => undefined : onClose} title={t('Восстановление пароля')}>
+    <Sheet open onClose={onClose} dismissible={!busy} title={t('Восстановление пароля')}>
       {sent ? (
         <>
           <Text style={{ color: c.text, lineHeight: 22 }}>{t(channel === 'email'

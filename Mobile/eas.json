@@ -15,7 +15,15 @@
       },
       "autoIncrement": true
     },
+    "ios-simulator": {
+      "extends": "preview",
+      "autoIncrement": false,
+      "ios": {
+        "simulator": true
+      }
+    },
     "production": {
+      "distribution": "store",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://tmsapi.softclub.tj",
